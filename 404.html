@@ -7,7 +7,7 @@
 (function () {
   var p = location.pathname, b = p.toLowerCase();
   try { b = decodeURIComponent(p).toLowerCase(); } catch (e) {}
-  var m = b.match(/(legado|respuesta|registro|oficina)/);
+  var m = b.match(/(legado|respuesta|registro|oficina|baja)/);
   if (m) location.replace('/' + m[1] + '/' + location.search + location.hash);
 })();
 </script>

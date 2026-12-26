@@ -222,6 +222,11 @@ let paso = 0, enviando = false, buscando = false, ultimo = '', dir = 1;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+// v57: nombres de verdad (no "M" ni "MMMM"): solo letras, 2 o más, con vocal y no la misma letra repetida
+const letras = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9ñ]/g, '');
+const nombreOk = s => { const t = String(s || '').trim(), l = letras(t); return /^[A-Za-zÀ-ÖØ-öø-ÿ' .\u2019-]+$/.test(t) && /[aeiouy]/.test(l) && l.length >= 2 && new Set(l).size > 1; };
+const telOk = d => { d = String(d || ''); return !/^(\d)\1+$/.test(d) && !/^(\d)\1{6}$/.test(d.slice(-7)) && '01234567890123456789'.indexOf(d) < 0 && '98765432109876543210'.indexOf(d) < 0; };
+const fechasIguales = () => { const v = S.kids.filter(k => fechaOk(k)).map(k => iso(k)); return v.some((x, i) => v.indexOf(x) !== i); };
 const cap = s => String(s || '').trim().replace(/\s+/g,' ').toLowerCase().split(' ').filter(Boolean).map((w,k) => (k > 0 && ['y','e','de','del','la','las','los'].includes(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 const esLider = () => !OF && S.rol === 'Líder';
 const primerNombre = () => cap(S.nombre);
@@ -362,6 +367,7 @@ const V = {
           <div class="f"><label class="lb" for="ks${i}">Niño o niña</label>${sel('ks' + i, [['M', 'Niño'], ['F', 'Niña']], k.s, `S.kids[${i}].s=this.value;pintar()`)}</div>
           <div class="f" style="margin:0"><span class="lb">Fecha de nacimiento</span>${selFecha(`S.kids[${i}]`, k, 1950, AN)}<p class="vista" id="v_k${i}"></p><p class="er" id="e_k${i}"></p></div></div>`;
       });
+      h += `<div class="f" id="gemc"></div>`;   // v57: gemelos o mellizos (sale si dos tienen la misma fecha)
     }
     return h;
   },
@@ -461,6 +467,12 @@ function suave(){
   pon('v_ct', S.contrato ? contrato() : 'Aquí verás tu contrato completo');
   const vt = $('v_tr'); if (vt) { const t = tribu(); vt.textContent = t ? 'Se guarda como: ' + t : 'Elige tu Visión'; }
   S.kids.forEach((k, i) => pon('v_k' + i, fechaOk(k) ? (cap(k.n) || (k.s === 'F' ? 'Tu hija' : 'Tu hijo')) + ' · ' + edad(k) + ' años' : ''));
+  // v57: dos o más hijos con la misma fecha → ¿son gemelos o mellizos?
+  const gc = $('gemc');
+  if (gc) {
+    if (!(S.kids.length > 1 && fechasIguales())) { S.gemelos = false; if (gc.innerHTML) gc.innerHTML = ''; }
+    else if (!gc.innerHTML) gc.innerHTML = `<label class="check"><input type="checkbox" id="gem" ${S.gemelos ? 'checked' : ''} onchange="S.gemelos=this.checked;suave()"><span>Dos o más de tus hijos tienen la misma fecha de nacimiento. ¿Son gemelos o mellizos? Márcalo si es así.</span></label><p class="er" id="e_gem"></p>`;
+  }
 }
 
 function resultados(){
@@ -504,7 +516,9 @@ function validar(pg){
   if (pg === 'rol' && !S.rol) b |= mal('rol', OF ? 'Elige tu cargo' : 'Elige tu rol');
   if (pg === 'datos') {
     if (!String(S.nombre || '').trim()) b |= mal('nombre', 'Escribe tu nombre');
+    else if (!nombreOk(S.nombre)) b |= mal('nombre', 'Revisa tu nombre: escríbelo completo, solo con letras');   // v57
     if (!String(S.apellidos || '').trim()) b |= mal('apellidos', 'Escribe tus apellidos');
+    else if (!nombreOk(S.apellidos)) b |= mal('apellidos', 'Revisa tus apellidos: escríbelos completos, solo con letras');
     if (!S.sexo) b |= mal('sexo', 'Elige una opción');
     if (!fechaOk(S.dob)) b |= mal('dob', 'Elige una fecha válida');
     else if (edad(S.dob) < 15 || edad(S.dob) > 100) b |= mal('dob', 'Revisa el año');
@@ -513,10 +527,12 @@ function validar(pg){
     const p = PAISES[S.pais], d = S.wa || '';
     if (d.length < p[2] || d.length > p[3]) b |= mal('wa', 'Debe tener ' + (p[2] === p[3] ? p[2] : p[2] + ' a ' + p[3]) + ' números');
     else if (p[4] && !/^(809|829|849)/.test(d)) b |= mal('wa', 'En República Dominicana empieza con 809, 829 u 849');
+    else if (!telOk(d)) b |= mal('wa', 'Revisa tu número de WhatsApp');   // v57
   }
   if (pg === 'sobre' && S.hijos === 'si') {
     if (!S.nk) b |= mal('nk', 'Elige cuántos');
     S.kids.forEach((k, i) => { if (!String(k.n || '').trim() || !k.s || !fechaOk(k)) b |= mal('k' + i, 'Completa el nombre, niño o niña y la fecha'); });
+    if (S.kids.length > 1 && fechasIguales() && !S.gemelos) b |= mal('gem', 'Si no son gemelos o mellizos, corrige las fechas');   // v57
   }
   if (pg === 'tribu') {
     if (OF && !S.vis && !S.donde) b |= mal('donde', 'Elige dónde hiciste tu proceso');
@@ -574,7 +590,7 @@ function enviar(){
   const datos = {
     link: D.link, rol: S.rol, nombre: S.nombre, apellidos: S.apellidos, sexo: S.sexo, nac: iso(S.dob),
     correo: String(S.correo || '').trim(), codigo: PAISES[S.pais][1], wa: S.wa, ig: S.ig, color: S.color,
-    pareja: S.pareja || '', parejaNombre: S.parejaNombre || '', hijos: S.hijos || '',
+    pareja: S.pareja || '', parejaNombre: S.parejaNombre || '', hijos: S.hijos || '', gemelos: S.gemelos ? '1' : '',   // v57
     kids: S.hijos === 'si' ? S.kids.map(k => ({n: k.n, a: k.a || '', s: k.s, f: fechaOk(k) ? iso(k) : ''})) : [],
     vision: S.vis === 'otro' ? {otro: S.visO} : S.vis === 'no' ? {num: S.visN, nombre: S.visT} : S.vis ? {num: S.vis} : null,
     contrato: sinPrefijo(S.contrato), estTA: OF ? [] : estLista('estTA'), est2: OF ? [] : estLista('est2'), aprecio: ap,
